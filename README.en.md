@@ -33,6 +33,33 @@ Get the latest build from [Releases](https://github.com/Ghostflamez/ModePuzzle/r
 - **Optional game sprites**: if you allow it, the tool reads the module sprites from your *own* local
   game install (read-only) and shows them instead of the original art. They stay on your PC only.
 
+## Search and correctness
+
+The optimizer follows the same search optimizations as ModePuzzle_Mode. A randomized greedy pass
+with destroy/repair seeds feasible layouts, using `min(200ms, max(30ms, time limit × 18%))`.
+It stops early when the root bound rules out a better result. Exact branch and bound then searches
+in a fixed piece order, places required pieces first, and removes duplicate-copy permutations by
+requiring increasing placement indices. Locked inventory entries are excluded.
+
+Safe signed edge envelopes are cached. Each future endpoint owns half of an edge envelope;
+selecting a piece transfers its other half to future pieces, while skipping a type removes the
+corresponding halves. Backtracking reverses these updates instead of recomputing all pairs at
+every node. Optional selection uses a fractional area-knapsack relaxation; custom constraints
+also maintain lower bounds so future negative contributions can restore an exceeded upper limit.
+
+Per-depth candidate records and work lists are reused. Required and risky piece counts are updated
+incrementally. After a safe bound check, the final piece is enumerated directly without sorting
+candidates or updating accumulators that will no longer be read. Exact scoring uses BigInt rational
+arithmetic: absorption and receiver contributions are summed within each channel before truncation
+toward zero. Results compare primary stat, optional secondary stat, then fewer degrading/overvolted
+pieces, with a numerical comparison tolerance of 1e-9.
+
+Only exhaustion of all unpruned branches proves optimality; timeouts and manual stops return the
+best feasible layout found without claiming proof. `npm test` checks against independent exhaustive
+enumeration, including an unseeded exact-search regression for signed effects, duplicate skips,
+required pieces and custom priorities. Search tuning lives in `src/config/search.js`; runtime still
+depends on inventory, shapes, effects and constraints.
+
 ## Desktop data
 
 The desktop app keeps its data in `%APPDATA%\ModePuzzle\storage.json`; it uses port 42173 or any free port.
