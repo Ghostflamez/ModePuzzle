@@ -18,11 +18,13 @@ import webview
 
 from app_info import APP_NAME, APP_VERSION
 import game_sprites
+from search_cache import SearchCacheFile
 
 PREFERRED_PORT = 42173
 APP_DIR = os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'ModePuzzle')
 WEBVIEW_DIR = os.path.join(APP_DIR, 'webview')
 STORAGE_FILE = os.path.join(APP_DIR, 'storage.json')
+SEARCH_CACHE_FILE = os.path.join(APP_DIR, 'search-cache.json')
 MUTEX_NAME = 'Local\\ModePuzzleDesktopSingleInstance'
 ERROR_ALREADY_EXISTS = 183
 
@@ -108,6 +110,16 @@ class Api:
     def __init__(self, storage: FileStorage) -> None:
         self._window = None
         self._storage = storage
+        self._search_cache = SearchCacheFile(SEARCH_CACHE_FILE)
+
+    def search_cache_load(self):
+        return self._search_cache.load()
+
+    def search_cache_save(self, raw):
+        return self._search_cache.save(raw)
+
+    def search_cache_clear(self):
+        return self._search_cache.clear()
 
     # --- app data (src/core/app-store.js) ---
     def storage_load(self):

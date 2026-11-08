@@ -458,7 +458,8 @@ export function comparePriority(a, b, primary, secondary) {
 /** Number of pieces an optimisation would consider (locked stacks are excluded). */
 export const searchQuantity = config => config.items.filter(item => !item.locked).reduce((n, item) => n + item.qty, 0);
 
-export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () => {}, now = () => performance.now(), random = Math.random} = {}) {
+export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () => {}, now = () => performance.now(), random = Math.random,
+  placementCache = null, initialLayouts = []} = {}) {
   const config = migrateConfig(input);
   if (searchQuantity(config) > LIMITS.maxSearchQuantity) {
     throw Error(tl('参与本次优化的候选件不能超过 {0} 件（当前 {1} 件），请锁定排除一部分', LIMITS.maxSearchQuantity, searchQuantity(config)));
@@ -481,7 +482,15 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
   let rootBounds = null;
   const add = (a, b) => a.map((v, k) => v + b[k]);
 
-  const placementsWithValues = item => generatePlacements(config.board, item).map(p => ({...p, u: unary(item, p, rules)}));
+  const placementsWithValues = item => {
+    const key = JSON.stringify([config.board.w, config.board.h, config.board.cells, normalize(item.shape)]);
+    let placements = placementCache?.get(key);
+    if (!placements) {
+      placements = generatePlacements(config.board, item);
+      placementCache?.set(key, placements);
+    }
+    return placements.map(p => ({...p, u: unary(item, p, rules)}));
+  };
   const types = config.items.filter(item => !item.locked).map((item, type) => ({item, type, placements: placementsWithValues(item)}));
   const typeIndex = new Map(types.map((t, i) => [t.item.id, i]));
   const termTable = types.map(x => types.map(y => channelTerms(x.item, y.item, rules)));
@@ -710,7 +719,18 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
   let iteration = 0;
   let repairLayout = null;
   let repairFitness = -Infinity;
-  while (n && now() < heuristicEnd) {
+  // Cache seeds have been mapped to the current inventory and legal placements.
+  // Rebuild all scoring state; an old score or old proof is never used as a seed.
+  const byInstance = new Map(pieces.map(a => [a.instance, a]));
+  for (const seed of initialLayouts) {
+    const layout = seed.map(a => ({...byInstance.get(a.instance), p: {...a.p, u: unary(a.item, a.p, rules)}}));
+    initializeAccumulators(layout);
+    const totals = evaluate(uiLayout(layout), rules).total;
+    save(layout, totals);
+    const f = fitness(totals);
+    if (f > repairFitness) { repairFitness = f; repairLayout = layout; }
+  }
+  while (n && viable(rootBounds) && now() < heuristicEnd) {
     let layout = [];
     let mask = 0n;
     let totals = AXES.map(() => 0);
