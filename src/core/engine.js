@@ -561,13 +561,32 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
     }
   }
 
-  function scalarBound(remaining, selected, free, current, k, sign) {
-    const limit = (i, j) => (sign === 1 ? pm[i][j].hi[k] : pm[i][j].lo[k]);
+  const boundAxes = custom ? AXES : [primary];
+  // Future edges belong half to each endpoint; edges to selected pieces belong
+  // entirely to the future endpoint. Integer/half-integer updates are reversible.
+  const potentialHi = pieces.map((a, i) => AXES.map(k => a.maxUnary[k]
+    + pieces.reduce((s, b, j) => s + (i === j || !b.placements.length ? 0 : pm[i][j].hi[k] / 2), 0)));
+  const potentialLo = pieces.map((a, i) => AXES.map(k => a.minUnary[k]
+    + pieces.reduce((s, b, j) => s + (i === j || !b.placements.length ? 0 : pm[i][j].lo[k] / 2), 0)));
+  function updatePotential(index, skipType, sign) {
+    for (let removed = index; removed < n; removed++) {
+      if (removed !== index && (!skipType || pieces[removed].item.id !== pieces[index].item.id)) continue;
+      if (!pieces[removed].placements.length) continue;
+      for (let i = index + 1; i < n; i++) {
+        if (i === removed) continue;
+        for (const k of boundAxes) {
+          potentialHi[i][k] += sign * pm[i][removed].hi[k] / 2;
+          if (custom) potentialLo[i][k] += sign * pm[i][removed].lo[k] / 2;
+        }
+      }
+      if (!skipType) break;
+    }
+  }
+
+  function scalarBound(remaining, free, current, k, sign) {
     const vals = remaining.map(i => ({
       area: pieces[i].area,
-      value: sign * (sign === 1 ? pieces[i].maxUnary[k] : pieces[i].minUnary[k])
-        + selected.reduce((s, j) => s + sign * limit(i, j), 0)
-        + remaining.reduce((s, j) => s + (i === j ? 0 : sign * limit(i, j) / 2), 0),
+      value: sign * (sign === 1 ? potentialHi[i][k] : potentialLo[i][k]),
     }));
     if (!config.optional) return sign * (sign * current + vals.reduce((s, a) => s + a.value, 0));
     // In mixed mode, relaxing mandatory inclusion gives a safe (looser) bound.
@@ -584,19 +603,18 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
     return sign * upper;
   }
 
-  const boundAxes = custom ? AXES : [primary];
-  function bounds(remaining, selected, free, totals) {
+  function bounds(remaining, free, totals) {
     const hi = AXES.map(() => Infinity);
     const lo = AXES.map(() => -Infinity);
     for (const k of boundAxes) {
-      hi[k] = scalarBound(remaining, selected, free, totals[k], k, 1);
-      if (custom) lo[k] = scalarBound(remaining, selected, free, totals[k], k, -1);
+      hi[k] = scalarBound(remaining, free, totals[k], k, 1);
+      if (custom) lo[k] = scalarBound(remaining, free, totals[k], k, -1);
     }
     return {hi, lo};
   }
 
   const all = pieces.map((_, i) => i).filter(i => pieces[i].placements.length);
-  rootBounds = bounds(all, [], capacity, AXES.map(() => 0));
+  rootBounds = bounds(all, capacity, AXES.map(() => 0));
   if (config.optional) save([], AXES.map(() => 0));
   if (pieces.filter(p => p.required).reduce((s, p) => s + p.area, 0) > capacity || pieces.some(p => p.required && !p.placements.length)) {
     return result(true, tl('不可行'));
@@ -734,7 +752,6 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
 
   const SKIPPED = -2; // lastByType marker: remaining copies of this type are skipped
   const selected = [];
-  const selectedIndices = [];
   const lastByType = new Map();
   let ticks = 0;
   function dfs(index, mask, used, totals) {
@@ -761,7 +778,7 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
       if (lastByType.get(pieces[j].item.id) !== SKIPPED && pieces[j].placements.length) remaining.push(j);
     }
     if (remaining.reduce((s, i) => s + (pieces[i].required ? pieces[i].area : 0), 0) > capacity - used) return;
-    if (!viable(bounds(remaining, selectedIndices, capacity - used, totals), riskOf(selected))) return;
+    if (!viable(bounds(remaining, capacity - used, totals), riskOf(selected))) return;
     const a = pieces[index];
     const prev = lastByType.get(a.item.id);
     if (prev !== SKIPPED && used + a.area <= capacity) {
@@ -775,11 +792,11 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
       candidates.sort((x, y) => y.f - x.f);
       for (const {p, d, acc} of candidates) {
         const previous = append(selected, {...a, p, acc});
-        selectedIndices.push(index);
         lastByType.set(a.item.id, p.index);
+        updatePotential(index, false, 1);
         dfs(index + 1, mask | p.mask, used + a.area, add(totals, d));
+        updatePotential(index, false, -1);
         restore(selected, previous);
-        selectedIndices.pop();
         if (expired) break;
       }
     }
@@ -787,7 +804,9 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
     else lastByType.set(a.item.id, prev);
     if (!a.required && !expired) {
       lastByType.set(a.item.id, SKIPPED);
+      if (prev !== SKIPPED) updatePotential(index, true, -1);
       dfs(index + 1, mask, used, totals);
+      if (prev !== SKIPPED) updatePotential(index, true, 1);
       if (prev === undefined) lastByType.delete(a.item.id);
       else lastByType.set(a.item.id, prev);
     }
