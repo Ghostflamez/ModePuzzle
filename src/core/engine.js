@@ -482,11 +482,22 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
   const add = (a, b) => a.map((v, k) => v + b[k]);
 
   const placementsWithValues = item => generatePlacements(config.board, item).map(p => ({...p, u: unary(item, p, rules)}));
-  const types = config.items.filter(item => !item.locked).map(item => ({item, placements: placementsWithValues(item)}));
+  const types = config.items.filter(item => !item.locked).map((item, type) => ({item, type, placements: placementsWithValues(item)}));
   const typeIndex = new Map(types.map((t, i) => [t.item.id, i]));
   const termTable = types.map(x => types.map(y => channelTerms(x.item, y.item, rules)));
   /** Exact contributions of piece y to piece x, per channel. */
   const terms = (x, y) => termTable[typeIndex.get(x.item.id)][typeIndex.get(y.item.id)];
+  // Compile each receiver's channels to fixed denominators once. Search then
+  // adds exact numerators instead of allocating nested rational pairs per edge.
+  const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
+  const denominators = types.map((_, i) => Array.from({length: CHANNELS * METRICS.length}, (_, slot) => {
+    const c = Math.floor(slot / METRICS.length), k = slot % METRICS.length;
+    return termTable[i].reduce((d, t) => d / gcd(d, t[c][k][1]) * t[c][k][1], 1n);
+  }));
+  const numerators = termTable.map((row, i) => row.map(t => t.flatMap((channel, c) =>
+    channel.map((q, k) => q[0] * (denominators[i][c * METRICS.length + k] / q[1])))));
+  const emptyAcc = () => Array(CHANNELS * METRICS.length).fill(0n);
+  const addAcc = (acc, extra) => acc.map((v, i) => v + extra[i]);
 
   const pieces = [];
   for (const type of types) {
@@ -583,12 +594,21 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
     }
   }
 
+  const boundValues = pieces.map(a => ({area: a.area, value: 0}));
+  const boundOrder = [];
+  const boundScratch = {hi: AXES.map(() => Infinity), lo: AXES.map(() => -Infinity)};
   function scalarBound(remaining, free, current, k, sign) {
-    const vals = remaining.map(i => ({
-      area: pieces[i].area,
-      value: sign * (sign === 1 ? potentialHi[i][k] : potentialLo[i][k]),
-    }));
-    if (!config.optional) return sign * (sign * current + vals.reduce((s, a) => s + a.value, 0));
+    const vals = boundOrder;
+    vals.length = 0;
+    let sum = current;
+    for (const i of remaining) {
+      const value = sign === 1 ? potentialHi[i][k] : potentialLo[i][k];
+      if (!config.optional) { sum += value; continue; }
+      const a = boundValues[i];
+      a.value = sign * value;
+      vals.push(a);
+    }
+    if (!config.optional) return sum;
     // In mixed mode, relaxing mandatory inclusion gives a safe (looser) bound.
     // Inclusion is enforced independently by complete(), DFS and the heuristic.
     vals.sort((a, b) => b.value / b.area - a.value / a.area);
@@ -604,17 +624,17 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
   }
 
   function bounds(remaining, free, totals) {
-    const hi = AXES.map(() => Infinity);
-    const lo = AXES.map(() => -Infinity);
+    const {hi, lo} = boundScratch;
     for (const k of boundAxes) {
       hi[k] = scalarBound(remaining, free, totals[k], k, 1);
       if (custom) lo[k] = scalarBound(remaining, free, totals[k], k, -1);
     }
-    return {hi, lo};
+    return boundScratch;
   }
 
   const all = pieces.map((_, i) => i).filter(i => pieces[i].placements.length);
-  rootBounds = bounds(all, capacity, AXES.map(() => 0));
+  const root = bounds(all, capacity, AXES.map(() => 0));
+  rootBounds = {hi: [...root.hi], lo: [...root.lo]};
   if (config.optional) save([], AXES.map(() => 0));
   if (pieces.filter(p => p.required).reduce((s, p) => s + p.area, 0) > capacity || pieces.some(p => p.required && !p.placements.length)) {
     return result(true, tl('不可行'));
@@ -637,20 +657,24 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
 
   // Each placed piece carries its exact per-channel sums in `acc`; a new neighbour
   // changes a piece's score by the difference of the truncated sums.
-  const addTerms = (acc, extra) => acc.map((ch, c) => ch.map((v, k) => qAdd(v, extra[c][k])));
   function delta(a, p, layout) {
     const d = [...p.u];
-    let acc = zeroChannels();
+    const acc = emptyAcc();
     for (const b of layout) {
       if (!adjacent(p, b.p)) continue;
-      acc = addTerms(acc, terms(a, b));
-      const next = addTerms(b.acc, terms(b, a));
-      for (const k of AXES) {
-        for (let c = 0; c < CHANNELS; c++) d[k] += qTrunc(next[c][k]) - qTrunc(b.acc[c][k]);
+      const ownTerms = numerators[a.type][b.type];
+      const otherTerms = numerators[b.type][a.type];
+      const divisor = denominators[b.type];
+      for (let slot = 0; slot < acc.length; slot++) {
+        acc[slot] += ownTerms[slot];
+        if (otherTerms[slot] === 0n) continue;
+        d[slot % METRICS.length] += Number((b.acc[slot] + otherTerms[slot]) / divisor[slot]
+          - b.acc[slot] / divisor[slot]);
       }
     }
-    const own = truncChannels(acc);
-    for (const k of AXES) d[k] += own[k];
+    for (let slot = 0; slot < acc.length; slot++) {
+      if (acc[slot] !== 0n) d[slot % METRICS.length] += Number(acc[slot] / denominators[a.type][slot]);
+    }
     return {d, acc};
   }
   function append(layout, a) {
@@ -658,7 +682,7 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
     for (const b of layout) {
       if (!adjacent(a.p, b.p)) continue;
       previous.push([b, b.acc]);
-      b.acc = addTerms(b.acc, terms(b, a));
+      b.acc = addAcc(b.acc, numerators[b.type][a.type]);
     }
     layout.push(a);
     return previous;
@@ -669,8 +693,8 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
   }
   function initializeAccumulators(layout) {
     for (const a of layout) {
-      a.acc = zeroChannels();
-      for (const b of layout) if (a !== b && adjacent(a.p, b.p)) a.acc = addTerms(a.acc, terms(a, b));
+      a.acc = emptyAcc();
+      for (const b of layout) if (a !== b && adjacent(a.p, b.p)) a.acc = addAcc(a.acc, numerators[a.type][b.type]);
     }
   }
 

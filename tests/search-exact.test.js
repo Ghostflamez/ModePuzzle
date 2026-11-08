@@ -67,3 +67,19 @@ test('unseeded DFS restores bounds across duplicate skips and required signed br
     }
   }
 });
+
+test('compiled channel denominators preserve mixed decimal and scientific-notation scoring', () => {
+  for (const rate of [12.5, 0.00001, 33.33333333333333, 100]) {
+    const custom = defaultCustom();
+    custom.bounds[1] = {min: -10, max: 10};
+    const config = {version: 1, board: {w: 3, h: 1, cells: [true, true, true]},
+      optional: true, target: 'custom', custom,
+      rules: {...defaultRules, receiver: rate, nodeAbsorb: rate, negativeAbsorb: rate},
+      items: [item('a', [19.999999999, -3.125, 1e-20], ['receiver', 'negative']),
+        item('b', [-9.99, 3.125, -1e-15], ['negative']), item('n', [0, 0, 0], [], 1, 'node')]};
+    const expected = oracle(config);
+    const actual = solve(config, exactClock());
+    assert.equal(actual.proven, true);
+    assert.deepEqual(actual.objectiveValues, expected.key.slice(0, 2));
+  }
+});
