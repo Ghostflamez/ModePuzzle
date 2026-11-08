@@ -60,6 +60,11 @@ enumeration, including an unseeded exact-search regression for signed effects, d
 required pieces and custom priorities. Search tuning lives in `src/config/search.js`; runtime still
 depends on inventory, shapes, effects and constraints.
 
+One optimization accepts up to **150 eligible pieces**, raised from 100 after cold-start tests.
+The inventory still supports 2,000 pieces across 1,000 stacks, with up to 100 copies per stack.
+Larger inputs can take longer to prove optimal; cache hits do not determine the search limit.
+See [performance measurements](docs/search-performance.md) for the 100/150/200/300-piece comparison.
+
 ## Local search cache
 
 Legal placements are reused for matching bay geometry and shapes. Proven optima are reused only

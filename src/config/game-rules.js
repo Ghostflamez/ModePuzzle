@@ -150,7 +150,7 @@ export const LIMITS = Object.freeze({
   maxTotalQuantity: 2000,
   maxStackQuantity: 100,
   /** Pieces that may take part in one optimisation (locked / unavailable pieces do not count). */
-  maxSearchQuantity: 100,
+  maxSearchQuantity: 150,
   maxNameLength: 80,
   maxAbsBaseValue: 1e6,
   maxAbsBound: 1e9,
