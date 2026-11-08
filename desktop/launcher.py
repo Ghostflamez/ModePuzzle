@@ -164,6 +164,18 @@ def self_check(out_path: str) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) == 3 and sys.argv[1] == '--check-release':
+        # Smoke-check the packaged resources without opening the UI, acquiring
+        # the single-instance mutex, reading game data or writing user storage.
+        with open(resource('app.html'), encoding='utf-8') as stream:
+            page = stream.read()
+        checks = {'version': APP_VERSION, 'desktop': 'MODEPUZZLE_DESKTOP = true' in page,
+                  'cache_ui': 'id="search-cache-btn"' in page,
+                  'lock_warning_option': 'id="confirm-skip-lock"' in page,
+                  'cache_backend': SearchCacheFile.__name__ == 'SearchCacheFile'}
+        with open(sys.argv[2], 'x', encoding='utf-8') as stream:
+            json.dump(checks, stream)
+        return
     if len(sys.argv) == 3 and sys.argv[1] == '--check-game-sprites':
         self_check(sys.argv[2])
         return

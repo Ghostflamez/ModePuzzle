@@ -36,6 +36,7 @@ python scripts/build_exe.py                   # 生成 release/ModePuzzle-v<版�
 ```
 
 - 版本号只在 `src/config/app-info.js` 修改（页脚、窗口标题、exe 文件属性都读取它；`package.json` 需手动同步）。
+- 打包使用新的 `build/exe-<版本>-*` 工作目录，保留旧构建；目标 exe 已存在时拒绝覆盖，可用 `--dist release/<版本>` 指定新目录。离线包可运行 `node scripts/verify-offline.mjs` 检查打包后的 Worker 和缓存命中。
 - exe 用系统自带的 WebView2 打开独立窗口（Windows 10/11 一般已预装），页面由内置服务提供：优先用端口 `42173`，被占用时自动换一个空闲端口。同一时间只允许运行一个实例。
 - 桌面版数据保存在 `%APPDATA%\ModePuzzle\storage.json`（经启动器读写，不随端口变化），与浏览器版的 localStorage 互不相通；用「导出配置 / 导入配置」迁移。旧版桌面数据会在首次启动时自动搬入该文件。
 - 启动器源码：`desktop/launcher.py`。

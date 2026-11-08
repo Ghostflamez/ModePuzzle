@@ -10,10 +10,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORK = ROOT / 'build' / 'exe'
+WORK_ROOT = ROOT / 'build'
 RELEASE = ROOT / 'release'
 # Icon: the generated art (src/render/module-art.js) of one kind, scaled up without smoothing.
 ICON_KIND = 'neuralUncapped'
@@ -79,25 +80,28 @@ def main() -> None:
     parser.add_argument('--dist', default=str(RELEASE), help='output folder (default: release/)')
     out_dir = Path(parser.parse_args().dist)
     name, version = app_info()
+    exe_name = f'ModePuzzle-v{version}'
+    if (out_dir / f'{exe_name}.exe').exists():
+        raise SystemExit(f'Refusing to overwrite {out_dir / (exe_name + ".exe")}; choose a new --dist directory.')
+    WORK_ROOT.mkdir(exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=f'exe-{version}-', dir=WORK_ROOT))
+    print('build workspace:', work, flush=True)
     subprocess.run([sys.executable, str(ROOT / 'scripts' / 'build.py')], check=True)
-    shutil.rmtree(WORK, ignore_errors=True)
-    WORK.mkdir(parents=True)
     # The desktop page keeps its data in a file via the launcher (src/core/app-store.js).
     page = (ROOT / 'dist' / 'module-layout-offline.html').read_text(encoding='utf-8')
     assert '<head>' in page
     page = page.replace('<head>', '<head>\n<script>window.MODEPUZZLE_DESKTOP = true;</script>', 1)
-    (WORK / 'app.html').write_text(page, encoding='utf-8')
-    (WORK / 'app_info.py').write_text(f'APP_NAME = {name!r}\nAPP_VERSION = {version!r}\n', encoding='utf-8')
-    make_icon(WORK / 'icon.ico')
-    version_file(WORK / 'version.txt', name, version)
-    exe_name = f'ModePuzzle-v{version}'
+    (work / 'app.html').write_text(page, encoding='utf-8')
+    (work / 'app_info.py').write_text(f'APP_NAME = {name!r}\nAPP_VERSION = {version!r}\n', encoding='utf-8')
+    make_icon(work / 'icon.ico')
+    version_file(work / 'version.txt', name, version)
     subprocess.run([
-        sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--windowed',
-        '--name', exe_name, '--icon', str(WORK / 'icon.ico'), '--version-file', str(WORK / 'version.txt'),
-        '--add-data', f'{WORK / "app.html"};.', '--paths', str(WORK),
+        sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed',
+        '--name', exe_name, '--icon', str(work / 'icon.ico'), '--version-file', str(work / 'version.txt'),
+        '--add-data', f'{work / "app.html"};.', '--paths', str(work),
         # Opt-in reading of sprites from the user's own game install (desktop/game_sprites.py).
         '--paths', str(ROOT / 'desktop'), '--collect-all', 'UnityPy', '--collect-all', 'texture2ddecoder', '--collect-all', 'etcpak', '--collect-all', 'fmod_toolkit', '--collect-all', 'archspec',
-        '--distpath', str(out_dir), '--workpath', str(WORK / 'pyi'), '--specpath', str(WORK),
+        '--distpath', str(out_dir), '--workpath', str(work / 'pyi'), '--specpath', str(work),
         str(ROOT / 'desktop' / 'launcher.py'),
     ], check=True)
     # Licenses travel with the exe: MIT for the code, full texts for the two bundled fonts.
