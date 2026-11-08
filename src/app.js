@@ -28,6 +28,9 @@ import {MAX_SAVE_BYTES, MACHINE_BAYS, UNKNOWN_STANDARD_MACHINE, BAY_LAYOUTS} fro
 import {resolveVisual, paintVisual, thumbnail, pixelIcon, kindShapes, setGameArt, gameArtActive} from './render/sprites.js';
 import {checkGameArt, loadGameArt, saveGameArt, clearGameArt} from './core/game-art.js';
 import {openStore, createWriteThroughStore} from './core/app-store.js';
+import {openSearchCacheStore, createSearchCacheStore} from './core/search-cache-store.js';
+import {SearchCache, rememberSearchResult} from './core/search-cache.js';
+import {SEARCH_CACHE} from './config/cache.js';
 import {tl} from './i18n/index.js';
 
 const $ = s => document.querySelector(s);
@@ -62,6 +65,8 @@ let draft = null;
 
 /** Data store: localStorage in the browser, a file in AppData in the desktop build (see boot). */
 let store = null;
+let searchCacheStore = createSearchCacheStore();
+let runCacheSnapshot = null;
 
 function loadStoredConfig() {
   try {
@@ -1307,7 +1312,7 @@ function setRunning(running) {
   $('#run').hidden = running;
   $('#stop').hidden = !running;
   $('#search-progress').hidden = !running;
-  for (const sel of ['#optional', '#edit-board', '#add-module', '#add-node', '#demo-btn', '#import-btn', '#save-import-btn', '#rules-btn', '#budget', '#upgrade-bay', '#downgrade-bay', '#leave-machine', '#restore-layout']) $(sel).disabled = running;
+  for (const sel of ['#optional', '#edit-board', '#add-module', '#add-node', '#demo-btn', '#import-btn', '#save-import-btn', '#rules-btn', '#budget', '#upgrade-bay', '#downgrade-bay', '#leave-machine', '#restore-layout', '#search-cache-btn', '#search-cache-clear']) $(sel).disabled = running;
   $$('.machine-tab').forEach(b => { b.disabled = running; });
   $$('#targets button, .item-card button, .item-card input, #custom-panel input, #custom-panel select').forEach(b => { b.disabled = running; });
   if (!running) $$('#custom-secondary option').forEach(o => { o.disabled = o.value === String(config.custom.primary); });
@@ -1348,7 +1353,7 @@ function showResult(r) {
   renderSave();
 }
 
-$('#run').onclick = () => {
+$('#run').onclick = async () => {
   try {
     if (config.target === 'custom') config.custom = readCustomInputs();
     validate(config);
@@ -1383,7 +1388,9 @@ $('#run').onclick = () => {
     $('#status-dot').className = 'dot running';
     $('#result-note').textContent = tl('正在生成所有旋转、镜像与合法落点。');
     worker = createWorker();
+    const activeWorker = worker;
     worker.onmessage = ({data}) => {
+      if (worker !== activeWorker) return;
       if (data.error) {
         toast(data.error);
         $('#status').textContent = tl('计算失败');
@@ -1392,7 +1399,13 @@ $('#run').onclick = () => {
         setRunning(false);
         return;
       }
-      showResult(data);
+      const {cacheSnapshot, ...displayResult} = data;
+      if (typeof cacheSnapshot === 'string') {
+        runCacheSnapshot = cacheSnapshot;
+        void searchCacheStore.save(cacheSnapshot);
+      }
+      showResult(displayResult);
+      if (data.cache?.resultHit) $('#result-note').textContent += ' ' + tl('已复用相同条件下的最优结果。');
       if (data.done) {
         worker.terminate();
         worker = null;
@@ -1407,7 +1420,10 @@ $('#run').onclick = () => {
       setRunning(false);
       console.error(e);
     };
-    worker.postMessage({config: structuredClone(runConfig), limitMs: Number($('#budget').value) * 1000, lang: getLang()});
+    runCacheSnapshot = await searchCacheStore.read();
+    if (worker !== activeWorker) return;
+    worker.postMessage({config: structuredClone(runConfig), limitMs: Number($('#budget').value) * 1000,
+      lang: getLang(), cacheSnapshot: runCacheSnapshot});
   } catch (e) {
     toast(e.message);
     setRunning(false);
@@ -1417,6 +1433,11 @@ $('#run').onclick = () => {
 $('#stop').onclick = () => {
   worker?.terminate();
   worker = null;
+  if (result?.feasible && lastConfig && !result.current) {
+    const cache = new SearchCache(runCacheSnapshot);
+    rememberSearchResult(lastConfig, {...result, proven: false}, cache);
+    void searchCacheStore.save(cache.snapshot());
+  }
   setRunning(false);
   if (result) showResult({...result, done: true, proven: false, elapsedMs: performance.now() - started});
   else {
@@ -1424,6 +1445,34 @@ $('#stop').onclick = () => {
     $('#status-dot').className = 'dot warn';
     $('#result-note').textContent = tl('可以增加搜索时长后重试。');
   }
+};
+
+async function refreshSearchCacheDialog() {
+  const raw = await searchCacheStore.read();
+  const cache = new SearchCache(raw);
+  const snapshot = cache.snapshot();
+  // Persist pruning on inspection, even if no optimization is run afterwards.
+  if (raw) void searchCacheStore.save(snapshot);
+  const geometry = [...cache.entries.values()].filter(e => e.kind === 'geometry').length;
+  const solutions = cache.entries.size - geometry;
+  $('#search-cache-summary').textContent = tl('已缓存 {0} 组落点、{1} 个结果，约 {2} KB。',
+    geometry, solutions, Math.ceil(new TextEncoder().encode(snapshot).length / 1024));
+  $('#search-cache-policy').textContent = tl('最多 {0} MB、{1} 条，{2} 天未使用自动过期；达到上限时先清理最久未使用的缓存。',
+    SEARCH_CACHE.maxBytes / 1024 / 1024, SEARCH_CACHE.maxEntries, SEARCH_CACHE.maxAgeMs / 86400000);
+  $('#search-cache-storage').textContent = searchCacheStore.persistent
+    ? tl('缓存保存在本机，可在下次使用时复用。') : tl('本地缓存存储不可用，本次会话仍可复用缓存。');
+}
+$('#search-cache-btn').onclick = async () => {
+  if (worker) return;
+  await refreshSearchCacheDialog();
+  $('#search-cache-dialog').showModal();
+};
+$('#search-cache-clear').onclick = async () => {
+  if (worker) return;
+  const cleared = await searchCacheStore.clear();
+  runCacheSnapshot = null;
+  await refreshSearchCacheDialog();
+  toast(!cleared ? tl('本次会话缓存已清理，但本地缓存清理失败。') : tl('搜索缓存已清理，存档和备份保持不变。'));
 };
 
 /* ---------- import / export ---------- */
@@ -1625,6 +1674,7 @@ async function boot() {
   }
   if (store !== globalThis.localStorage && !store.volatile) $('#save-state').textContent = tl('自动保存在本机');
   loadStoredConfig();
+  searchCacheStore = await openSearchCacheStore();
   try { setGameArt(loadGameArt(store)); } catch { /* storage unavailable */ }
   fillStaticText();
   buildSelects();

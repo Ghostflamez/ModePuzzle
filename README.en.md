@@ -60,6 +60,23 @@ enumeration, including an unseeded exact-search regression for signed effects, d
 required pieces and custom priorities. Search tuning lives in `src/config/search.js`; runtime still
 depends on inventory, shapes, effects and constraints.
 
+## Local search cache
+
+Legal placements are reused for matching bay geometry and shapes. Proven optima are reused only
+when the full problem matches; inventory IDs, names and stack boundaries may change after a save
+import. Cached layouts are mapped to current inventory and rescored. Changed inventory or goals
+can reuse compatible layouts as search seeds, without inheriting an old optimality claim.
+
+The **Search cache** button shows usage and clears only disposable search data. Limits are 4 MB,
+192 entries, at most 64 solution records, and expiry after 30 days without use. Least recently used
+entries are evicted first. Format/scoring/selection version changes invalidate old caches.
+Corrupt data is ignored; storage failures fall back to session caching.
+
+Browser builds use a separate IndexedDB database (`modepuzzle-search-cache`), scoped to the page
+origin. Desktop builds use `%APPDATA%/ModePuzzle/search-cache.json`, separate from user storage
+and independent of the local port. Clearing leaves configurations, save backups and sprites
+untouched; failed disk cleanup is reported. Cache data is excluded from configuration exports.
+
 ## Desktop data
 
 The desktop app keeps its data in `%APPDATA%\ModePuzzle\storage.json`; it uses port 42173 or any free port.

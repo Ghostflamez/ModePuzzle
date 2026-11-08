@@ -1,6 +1,17 @@
 /* English UI text, keyed by the Chinese source text (see index.js).
  * Game terms follow the game's own English localization; descriptions are this project's own wording. */
 export const EN = Object.freeze({
+  "搜索缓存": "Search cache",
+  "清理缓存": "Clear cache",
+  "已复用相同条件下的最优结果。": "Reused the proven optimum for the same conditions.",
+  "已缓存 {0} 组落点、{1} 个结果，约 {2} KB。": "Cached {0} placement sets and {1} results, approximately {2} KB.",
+  "最多 {0} MB、{1} 条，{2} 天未使用自动过期；达到上限时先清理最久未使用的缓存。": "Up to {0} MB and {1} entries. Entries expire after {2} days without use; least recently used entries are removed first when full.",
+  "缓存保存在本机，可在下次使用时复用。": "Cache is stored locally for future use.",
+  "本地缓存存储不可用，本次会话仍可复用缓存。": "Local cache storage is unavailable. Cache can still be reused during this session.",
+  "本次会话缓存已清理，但本地缓存清理失败。": "Session cache cleared, but clearing the local cache failed.",
+  "搜索缓存已清理，存档和备份保持不变。": "Search cache cleared. Saved data and backups are unchanged.",
+  "导入新存档后，相同形状与舱体的落点仍可复用；只有全部优化条件相同，才复用已证明的最优结果。": "After importing another save, placements for the same shapes and bay can be reused. A proven optimum is reused only when all optimization conditions match.",
+  "清理缓存不影响当前配置、游戏存档备份和贴图；下次优化会重新建立缓存。": "Clearing the cache leaves your current configuration, game save backups and sprites intact. The cache is rebuilt during future optimizations.",
   "旧存档读取失败，原数据已保留且不会被覆盖；请先导出备份": "Could not read the saved data. The original data is kept and will not be overwritten; please export a backup first.",
   "原存档已保护，请导出备份": "Original data protected; please export a backup",
   "{0}「{1}」": "{0} \"{1}\"",
