@@ -6,7 +6,7 @@ export const SEARCH = Object.freeze({
   /** Share of the time budget spent in the randomized heuristic before exact search. */
   heuristicShare: 0.18,
   heuristicMinMs: 30,
-  heuristicMaxMs: 1800,
+  heuristicMaxMs: 200,
   /** Minimum interval between progress messages (ms). */
   progressIntervalMs: 250,
   /** Check the clock every (mask + 1) DFS nodes. */

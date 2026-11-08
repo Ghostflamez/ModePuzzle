@@ -713,6 +713,12 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
       let quality = -Infinity;
       const currentFitness = fitness(totals);
       for (const p of a.placements) {
+        // A large placement list must not postpone the time limit until the
+        // next piece. Keep this check separate from the heuristic seed budget.
+        if (now() - start >= limitMs) {
+          expired = true;
+          break;
+        }
         if (mask & p.mask) continue;
         const {d, acc} = delta(a, p, layout);
         const q = fitness(add(totals, d)) + random() * SEARCH.placementJitter;
