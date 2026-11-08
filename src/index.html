@@ -308,7 +308,12 @@
   <div class="window-bar"><h2 id="confirm-title">请确认</h2><button type="button" class="close-x" data-confirm="cancel" aria-label="关闭">×</button></div>
   <div class="window-body confirm-body">
     <canvas id="confirm-icon" aria-hidden="true"></canvas>
-    <div id="confirm-message"></div>
+    <div>
+      <div id="confirm-message"></div>
+      <label id="confirm-skip-lock-label" class="check" hidden title="本次运行中，所有锁定和解锁操作都不再显示警告。">
+        <input type="checkbox" id="confirm-skip-lock">本次运行中不再提示
+      </label>
+    </div>
   </div>
   <div class="dialog-actions">
     <button type="button" class="btn" data-confirm="cancel">取消</button>

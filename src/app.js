@@ -58,6 +58,8 @@ let detailTarget = 0;
 let started = 0;
 let toastTimer;
 let storageProtected = false;
+/** Lock warnings are opt-out for this app run only; never saved or exported. */
+let skipLockWarnings = false;
 /** Inventory search / filter (session only). */
 const filter = {text: '', group: 'all', trait: 'all', state: 'all'};
 /** Draft of the item dialog. */
@@ -159,8 +161,11 @@ function buildSelects() {
  * Styled replacement for window.confirm(). `message` may be a string or an array of
  * paragraphs. Resolves true only when the confirm button is pressed.
  */
-function askConfirm({title, message, confirmText = tl('确认'), danger = false}) {
+function askConfirm({title, message, confirmText = tl('确认'), danger = false, lockOperation = false}) {
+  if (lockOperation && skipLockWarnings) return Promise.resolve(true);
   const dialog = $('#confirm-dialog');
+  $('#confirm-skip-lock-label').hidden = !lockOperation;
+  $('#confirm-skip-lock').checked = false;
   $('#confirm-title').textContent = title;
   $('#confirm-message').replaceChildren(...[].concat(message).map(text => el('p', {text})));
   const ok = $('#confirm-ok');
@@ -173,6 +178,7 @@ function askConfirm({title, message, confirmText = tl('确认'), danger = false}
   target.getContext('2d').drawImage(icon, 0, 0);
   return new Promise(resolve => {
     const finish = value => {
+      if (value && lockOperation && $('#confirm-skip-lock').checked) skipLockWarnings = true;
       dialog.removeEventListener('close', onClose);
       if (dialog.open) dialog.close();
       resolve(value);
@@ -877,6 +883,7 @@ async function toggleShared(machine) {
       ],
       confirmText: tl('解锁'),
       danger: true,
+      lockOperation: true,
     });
     if (!ok) return;
   }

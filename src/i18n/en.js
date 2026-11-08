@@ -1,6 +1,8 @@
 /* English UI text, keyed by the Chinese source text (see index.js).
  * Game terms follow the game's own English localization; descriptions are this project's own wording. */
 export const EN = Object.freeze({
+  "本次运行中不再提示": "Don't show again during this run",
+  "本次运行中，所有锁定和解锁操作都不再显示警告。": "Skip all lock and unlock warnings during this run.",
   "搜索缓存": "Search cache",
   "清理缓存": "Clear cache",
   "已复用相同条件下的最优结果。": "Reused the proven optimum for the same conditions.",
