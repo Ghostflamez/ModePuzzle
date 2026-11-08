@@ -108,7 +108,7 @@ export const TRAITS = Object.freeze({
     incompatible: ['learning'],
     name: tl('退化'),
     description: tl('出厂基础属性翻倍，之后每运行一次，各项正向属性减 {degrade}。'),
-    note: tl('每次使用后，每项为正的基础属性 −1（最低为 0）。优化时同分优先不用；必须用时优先搭配同属性未满上限的自学习模组对冲。'),
+    note: tl('每次使用后，每项为正的基础属性 −1（最低为 0）。优化时同分优先不用。'),
     warning: tl('每次使用后正向属性各 −1，请定期核对数值'),
     icon: 'degrading',
   },
@@ -118,14 +118,12 @@ export const TRAITS = Object.freeze({
     incompatible: ['degrading', 'overvolted', 'premium', 'inferior', 'negative'],
     name: tl('自学习算法'),
     description: tl('出厂时正向属性归零，之后每运行一次增长 {learn} 点，直到上限。'),
-    note: tl('正向属性从 0 开始随使用增长，上限为生成时数值的 2 倍；为负的属性每次使用也 +1，直至 0。数值会随使用变化，重新导入存档即可得到最新值。优化时同分优先用它对冲同属性的退化。'),
+    note: tl('正向属性从 0 开始随使用增长，上限为生成时数值的 2 倍；为负的属性每次使用也 +1，直至 0。数值会随使用变化，重新导入存档即可得到最新值。'),
     icon: 'learning',
   },
 });
 /** Traits that make the optimizer prefer other modules when scores tie. */
 export const RISK_TRAITS = Object.freeze(Object.keys(TRAITS).filter(id => TRAITS[id].risk));
-/** Per-use drift of the evolving traits: 退化 loses, 自学习 gains this much on each affected axis. */
-export const DRIFT = Object.freeze({degrading: -OFFICIAL_TEXT_PARAMS.degrade, learning: OFFICIAL_TEXT_PARAMS.learn});
 
 /** The node's built-in effect (official name 辅助节点). */
 export const NODE_EFFECT = Object.freeze({

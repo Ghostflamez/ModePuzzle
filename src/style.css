@@ -569,9 +569,6 @@ details li { margin: 4px 0; color: var(--muted); }
 
 .bay-upgrade { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 14px; }
 
-/* ---------- 自学习 caps / 退化 hedge ---------- */
-.result-hedge { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; margin-bottom: 10px; border: 2px solid #4f8f6a; background: rgba(79, 143, 106, .14); }
-.result-hedge.partial { border-color: #c08a3a; background: rgba(192, 138, 58, .14); }
 
 /* ---------- opt-in game sprites ---------- */
 .game-art-dialog { width: min(560px, calc(100vw - 32px)); }

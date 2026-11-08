@@ -3,7 +3,7 @@
 import {
   METRICS, SCHEMA_VERSION, SCORING_VERSION, SELECTION_VERSION, DEFAULT_RULES, TRAITS, TYPE_RULES,
   RULE_EDGE_MODES, RULE_STACK_MODES, RULE_PERCENT_KEYS, RULE_PERCENT_RANGE, RETIRED_RULE_KEYS,
-  LEGACY_EDGE_MODES, LEGACY_STACK_MODES, RISK_TRAITS, LIMITS, EPSILON, MATCH_MODES, DRIFT,
+  LEGACY_EDGE_MODES, LEGACY_STACK_MODES, RISK_TRAITS, LIMITS, EPSILON, MATCH_MODES,
 } from '../config/game-rules.js';
 import {MODULE_KINDS, UNOFFICIAL_KIND} from '../config/catalog.js';
 import {SEARCH} from '../config/search.js';
@@ -359,23 +359,6 @@ export const canStartMatch = b => (b.min === null) !== (b.max === null) || b.min
 /** Centre to start from: the single bound, the shared value, or empty. */
 export const matchStartValue = b => b.min ?? b.max ?? null;
 
-/**
- * Per-use drift of one module, per axis: 退化 loses on each positive axis (not below 0),
- * 自学习 gains on each axis still under its cap (unknown cap: no gain counted).
- */
-export function driftOf(item) {
-  if (item.traits?.includes('degrading')) return item.base.map(v => (v > 0 ? -Math.min(v, -DRIFT.degrading) : 0));
-  if (item.traits?.includes('learning') && item.learnCap) return item.base.map((v, k) => Math.max(0, Math.min(DRIFT.learning, item.learnCap[k] - v)));
-  return METRICS.map(() => 0);
-}
-/** Decay / growth of a set of modules and the decay left after 自学习 offsets it axis by axis. */
-export function hedgeSummary(items) {
-  const decay = METRICS.map(() => 0);
-  const grow = METRICS.map(() => 0);
-  for (const item of items) driftOf(item).forEach((d, k) => { if (d < 0) decay[k] -= d; else grow[k] += d; });
-  return {decay, grow, uncovered: decay.reduce((s, d, k) => s + Math.max(0, d - grow[k]), 0)};
-}
-
 export function validateCustom(custom) {
   if (!custom || !Array.isArray(custom.bounds) || custom.bounds.length !== METRICS.length) throw Error(tl('自定义目标需要三项属性范围'));
   for (const k of AXES) {
@@ -490,12 +473,9 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
   let visits = 0;
   let bestTotals = null;
   let bestLayout = null;
-  // Tie-breaks after the target priorities: fewer modules with 退化 / 过载, then less 退化
-  // left uncovered by 自学习 modules growing on the same axis.
+  // Tie-break after the target priorities: fewer modules with 退化 / 过载.
   let bestRisk = Infinity;
-  let bestUncovered = Infinity;
   const riskOf = layout => layout.reduce((n, a) => n + (a.risk ? 1 : 0), 0);
-  const uncoveredOf = layout => AXES.reduce((s, k) => s + Math.max(0, -layout.reduce((d, a) => d + a.drift[k], 0)), 0);
   let expired = false;
   let lastReport = start;
   let rootBounds = null;
@@ -512,7 +492,7 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
   for (const type of types) {
     for (let i = 0; i < type.item.qty; i++) {
       pieces.push({...type, instance: `${type.item.id}:${i + 1}`, copy: i,
-        risk: type.item.traits.some(t => RISK_TRAITS.includes(t)), drift: driftOf(type.item),
+        risk: type.item.traits.some(t => RISK_TRAITS.includes(t)),
         required: !config.optional || type.item.required === true, area: type.item.shape.length});
     }
   }
@@ -564,7 +544,6 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
     objectiveValues: bestTotals ? [bestTotals[primary], ...(secondary === null ? [] : [bestTotals[secondary]])] : null,
     layout: bestLayout ? evaluate(uiLayout(bestLayout), rules) : null,
     riskPieces: bestLayout ? riskOf(bestLayout) : 0,
-    uncoveredDecay: bestLayout ? uncoveredOf(bestLayout) : 0,
     placements: bestLayout ? bestLayout.map(a => ({instance: a.instance, itemId: a.item.id, cells: a.p.cells, rotation: a.p.rotation, flipped: a.p.flipped})) : [],
     visits, elapsedMs: now() - start, proven: done && !expired,
     upperBound: rootBounds && Number.isFinite(rootBounds.hi[primary]) ? Math.max(rootBounds.hi[primary], bestTotals?.[primary] ?? -Infinity) : null,
@@ -575,12 +554,10 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
     if (!complete(layout) || !withinBounds(totals, ranges)) return;
     const order = comparePriority(totals, bestTotals, primary, secondary);
     const risk = riskOf(layout);
-    const uncovered = uncoveredOf(layout);
-    if (order > 0 || (order === 0 && (risk < bestRisk || (risk === bestRisk && uncovered < bestUncovered)))) {
+    if (order > 0 || (order === 0 && risk < bestRisk)) {
       bestTotals = [...totals];
       bestLayout = layout.map(a => ({...a}));
       bestRisk = risk;
-      bestUncovered = uncovered;
     }
   }
 
@@ -632,8 +609,7 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
     const high = Math.min(b.hi[primary], ranges[primary].max);
     if (high < bestTotals[primary] - EPSILON) return false;
     if (high > bestTotals[primary] + EPSILON) return true;
-    // Risk only grows as pieces are added; at equal risk, more 自学习 pieces may still hedge 退化.
-    const fewerRisk = risk < bestRisk || (risk === bestRisk && bestUncovered > 0);
+    const fewerRisk = risk < bestRisk;
     if (secondary === null) return fewerRisk;
     const second = Math.min(b.hi[secondary], ranges[secondary].max);
     if (second > bestTotals[secondary] + EPSILON) return true;

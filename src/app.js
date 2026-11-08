@@ -10,7 +10,7 @@ import {
 } from './config/ui.js';
 import {
   validate, connected, normalize, orientations, defaultCustom, migrateConfig, effectiveBounds, evaluate, searchQuantity,
-  boundsFromMatch, canStartMatch, matchStartValue, hedgeSummary,
+  boundsFromMatch, canStartMatch, matchStartValue,
 } from './core/engine.js';
 import {loadSavedConfig, saveConfig, backupBeforeSaveImport, STORAGE_KEY} from './core/storage.js';
 import {APP_VERSION} from './config/app-info.js';
@@ -729,18 +729,6 @@ function renderDetails() {
     });
     host.append(el('div', {class: 'result-warning'}, [pixelIcon('warning', THUMBNAILS.traitIconScale, {ink: '--chip-ink', accent: '--warn-accent'}),
       el('span', {text: tl('本布局用到 {0} 件带退化或过载的模组：{1}。同分时已优先换用其他模组，这些是为保持分数而保留的。过载每次使用有 10% 几率损坏；退化会逐次降低正向属性。', riskyRows.length, names.join(tl('、')))})]));
-  }
-  // 退化 vs 自学习 hedge: per use, how much each axis loses and regains.
-  const hedge = hedgeSummary(result.layout.rows.map(r => findItem(r.itemId)).filter(Boolean));
-  if (hedge.decay.some(d => d > 0)) {
-    const parts = AXES.filter(k => hedge.decay[k] > 0 || hedge.grow[k] > 0)
-      .map(k => `${METRICS[k]} −${hedge.decay[k]} / +${hedge.grow[k]}`);
-    host.append(el('div', {class: 'result-hedge' + (hedge.uncovered ? ' partial' : '')}, [
-      pixelIcon('learning', THUMBNAILS.traitIconScale, {ink: '--chip-ink', accent: '--tip-accent'}),
-      el('span', {text: tl('退化对冲（每次使用，退化 / 自学习）：{0}。', parts.join(tl('，'))) + (hedge.uncovered
-        ? tl('仍有 {0} 点退化未被对冲：没有可用的同属性、未满上限的自学习模组，或换上它们会降低分数。', hedge.uncovered)
-        : tl('退化已全部由自学习模组对冲。'))}),
-    ]));
   }
   host.append(el('div', {class: 'detail-tabs segmented'}, METRICS.map((m, k) => el('button', {text: m, class: k === detailTarget ? 'active' : '', onclick: () => { detailTarget = k; renderDetails(); }}))));
   const head = el('tr', {}, [tl('插入件'), tl('初始属性'), tl('自身小计（已取整）'), tl('吸收收益（汇总取整）'), tl('接收器收益'), tl('合计')].map(t => el('th', {text: t})));

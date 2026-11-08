@@ -43,36 +43,7 @@ test('exact / fuzzy matching derives both bounds from one value', () => {
   assert.throws(() => migrateConfig(c));
 });
 
-import {driftOf, hedgeSummary} from '../src/core/engine.js';
-test('退化 decays positive axes; 自学习 grows only under its cap', () => {
-  assert.deepEqual(driftOf({traits: ['degrading'], base: [10, 0, -3]}), [-1, 0, 0]);
-  assert.deepEqual(driftOf({traits: ['learning'], base: [4, 9, 0], learnCap: [8, 9, 0]}), [1, 0, 0]);
-  assert.deepEqual(driftOf({traits: ['learning'], base: [4, 0, 0]}), [0, 0, 0]);
-  const h = hedgeSummary([{traits: ['degrading'], base: [10, 5, 0]}, {traits: ['learning'], base: [1, 0, 0], learnCap: [8, 0, 0]}]);
-  assert.deepEqual(h, {decay: [1, 1, 0], grow: [1, 0, 0], uncovered: 1});
-});
-
-test('at equal score and risk, a growing 自学习 module hedging the same axis is preferred', () => {
-  // Target 效率. One 退化 module is required (it carries 质量); two equal-score fillers compete for the last cell:
-  // a plain 0-value module and a 自学习 module growing 效率 and 质量 (0 now, caps 6). Both add 0 to 效率 now.
-  const deg = {...item('deg', [5, 4, 0]), traits: ['degrading'], required: true};
-  const plain = item('plain', [0, 0, 0]);
-  const learn = {...item('learn', [0, 0, 0]), traits: ['learning'], learnCap: [6, 6, 0]};
-  for (const order of [[deg, plain, learn], [deg, learn, plain]]) {
-    const c = cfg(order, 2);
-    c.optional = true;
-    c.items.forEach(i => { i.required = i.id === 'deg'; });
-    const r = run(c);
-    assert.equal(r.layout.total[0], 5);
-    assert.equal(r.uncoveredDecay, 0);
-    assert.ok(r.placements.some(p => p.itemId === 'learn'));
-  }
-  // A capped 自学习 module does not count as a hedge.
-  const capped = {...learn, base: [6, 6, 0]};
-  const c = cfg([deg, capped], 2);
-  c.optional = true;
-  c.items.forEach(i => { i.required = i.id === 'deg'; });
-  assert.equal(run(c).uncoveredDecay, 2);
+test('a 自学习 cap is only accepted on a 自学习 module', () => {
   // A cap on a module without 自学习 is rejected.
   assert.throws(() => migrateConfig(cfg([{...item('x', [1, 0, 0]), learnCap: [1, 1, 1]}], 1)));
 });
