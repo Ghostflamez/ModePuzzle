@@ -551,8 +551,8 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
   });
 
   function save(layout, totals) {
-    if (!complete(layout) || !withinBounds(totals, ranges)) return;
     const order = comparePriority(totals, bestTotals, primary, secondary);
+    if (order < 0 || !complete(layout) || !withinBounds(totals, ranges)) return;
     const risk = riskOf(layout);
     if (order > 0 || (order === 0 && risk < bestRisk)) {
       bestTotals = [...totals];
@@ -735,6 +735,7 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
     }
     if (!failed && complete(layout)) {
       save(layout, totals);
+      if (!viable(rootBounds)) break;
       const f = fitness(totals);
       if (f > repairFitness) {
         repairFitness = f;
@@ -753,8 +754,13 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
   const SKIPPED = -2; // lastByType marker: remaining copies of this type are skipped
   const selected = [];
   const lastByType = new Map();
+  // Each recursion depth owns its buffers; children never overwrite parent work.
+  const frames = pieces.map(a => ({remaining: [], candidates: [],
+    slots: Array.from({length: a.placements.length}, () => ({}))}));
+  let selectedRisk = 0;
+  let selectedRequired = 0;
   let ticks = 0;
-  function dfs(index, mask, used, totals) {
+  function checkClock() {
     visits++;
     if ((ticks++ & SEARCH.clockCheckMask) === 0) {
       const time = now();
@@ -767,36 +773,65 @@ export function solve(input, {limitMs = SEARCH.defaultLimitMs, onProgress = () =
         lastReport = time;
       }
     }
+  }
+  function dfs(index, mask, used, totals) {
+    checkClock();
     if (expired) return;
-    if (config.optional) save(selected, totals);
+    if (config.optional && selectedRequired === requiredCount) save(selected, totals);
     if (index === n) {
       save(selected, totals);
       return;
     }
-    const remaining = [];
+    const frame = frames[index];
+    const remaining = frame.remaining;
+    remaining.length = 0;
     for (let j = index; j < n; j++) {
       if (lastByType.get(pieces[j].item.id) !== SKIPPED && pieces[j].placements.length) remaining.push(j);
     }
     if (remaining.reduce((s, i) => s + (pieces[i].required ? pieces[i].area : 0), 0) > capacity - used) return;
-    if (!viable(bounds(remaining, capacity - used, totals), riskOf(selected))) return;
+    if (!viable(bounds(remaining, capacity - used, totals), selectedRisk)) return;
     const a = pieces[index];
     const prev = lastByType.get(a.item.id);
+    // The cheap bound above rejects most terminal branches. The last piece needs
+    // neither sorted candidates nor accumulator updates to already selected pieces.
+    if (index === n - 1) {
+      if (prev === SKIPPED || used + a.area > capacity) return;
+      for (const p of a.placements) {
+        if ((mask & p.mask) || (prev !== undefined && p.index <= prev)) continue;
+        checkClock();
+        if (expired) return;
+        const {d, acc} = delta(a, p, selected);
+        const trial = add(totals, d);
+        if (comparePriority(trial, bestTotals, primary, secondary) < 0) continue;
+        selected.push({...a, p, acc});
+        save(selected, trial);
+        selected.pop();
+      }
+      return;
+    }
     if (prev !== SKIPPED && used + a.area <= capacity) {
-      const candidates = [];
+      const candidates = frame.candidates;
+      candidates.length = 0;
       for (const p of a.placements) {
         if (!(mask & p.mask) && (prev === undefined || p.index > prev)) {
           const {d, acc} = delta(a, p, selected);
-          candidates.push({p, d, acc, f: fitness(add(totals, d))});
+          const candidate = frame.slots[candidates.length];
+          Object.assign(candidate, {p, d, acc, f: fitness(add(totals, d))});
+          candidates.push(candidate);
         }
       }
       candidates.sort((x, y) => y.f - x.f);
       for (const {p, d, acc} of candidates) {
         const previous = append(selected, {...a, p, acc});
+        selectedRisk += Number(a.risk);
+        selectedRequired += Number(a.required);
         lastByType.set(a.item.id, p.index);
         updatePotential(index, false, 1);
         dfs(index + 1, mask | p.mask, used + a.area, add(totals, d));
         updatePotential(index, false, -1);
         restore(selected, previous);
+        selectedRisk -= Number(a.risk);
+        selectedRequired -= Number(a.required);
         if (expired) break;
       }
     }
